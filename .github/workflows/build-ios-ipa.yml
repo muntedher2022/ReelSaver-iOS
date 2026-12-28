@@ -1,0 +1,64 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release iOS app (arm64)
+        run: |
+          xcodebuild \
+            -project ReelSaver.xcodeproj \
+            -scheme ReelSaver \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/ReelSaver.app Payload/
+          zip -r -y ReelSaver-iOS-v1.1.1.ipa Payload/
+          ls -lh ReelSaver-iOS-v1.1.1.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReelSaver-iOS-v1.1.1-ipa
+          path: ReelSaver-iOS-v1.1.1.ipa
+
+      - name: Publish GitHub Release with direct IPA download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.1.1"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ReelSaver-iOS-v1.1.1.ipa --clobber
+          else
+            gh release create "$TAG" ReelSaver-iOS-v1.1.1.ipa \
+              --title "ReelSaver iOS v1.1.1" \
+              --notes "Native SwiftUI iOS build of ReelSaver (Facebook, TikTok, Instagram, X/Twitter, Pinterest, YouTube). Install on iPhone using Sideloadly, AltStore, SideStore, or TrollStore."
+          fi
